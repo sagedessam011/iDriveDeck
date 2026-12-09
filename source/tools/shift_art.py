@@ -14,6 +14,8 @@ DIGIT_BASE, DIGIT_WARN = 55890, 55902
 SHIFT_OFF, SHIFT_ON = 55914, 55915
 SPEED_LEGEND, RPM_LEGEND, SCALE, LOWER = range(55916, 55920)
 SPEED_LEGEND_KMH = 56660
+# Personal nameplate shown under the RPM readout. Change the text and re-run tools/make_drive_apps.py.
+NAMEPLATE, NAMEPLATE_TEXT = 57100, "SAMMAK"
 MARK_BASE = 57030
 TARGETS = tuple(range(6000, 8001, 100))
 DEFAULT_INDEX = TARGETS.index(6500)
@@ -97,6 +99,16 @@ def bitmaps():
             d.rounded_rectangle((3,4,346,79),radius=8,fill="#3c1420",outline=RED,width=2)
             text(d,(175,18),phrase,52,RED)
         yield identifier,image
+
+    image,d=art((350,42))
+    tracking,size=6,40
+    widths=[d.textlength(c,font=font(size)) for c in NAMEPLATE_TEXT]
+    x=175-(sum(widths)+tracking*(len(widths)-1))/2
+    for c,w in zip(NAMEPLATE_TEXT,widths):
+        text(d,(x,2),c,size,BLUE,"lt")
+        x+=w+tracking
+    d.line((75,40,275,40),fill=LINE,width=2)
+    yield NAMEPLATE,image
 
     for identifier,unit in ((SPEED_LEGEND,"MPH"),(SPEED_LEGEND_KMH,"KM/H")):
         image,d=art((200,179))

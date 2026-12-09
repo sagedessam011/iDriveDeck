@@ -82,6 +82,7 @@ def shift_app():
     graphic(54,art.SWEEP_BASE,52,287,art.BAR_WIDTH,90)
     graphic(55,art.LIGHT_BASE,52,10,1104,76)
     graphic(56,art.TARGET_BASE+art.DEFAULT_INDEX,1003,113,153,135)
+    graphic(73,art.NAMEPLATE,454,222,350,42)  # drawn before the shift banner, which covers it while shifting
     graphic(57,art.SHIFT_OFF,454,215,350,42)
     for i in range(4):
         graphic(60+i,art.DIGIT_BASE+(10 if i in (1,2) else 11),501+i*64,108,64,100)
