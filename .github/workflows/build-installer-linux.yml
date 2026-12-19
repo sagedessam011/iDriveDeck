@@ -6,6 +6,7 @@ on:
     branches: [sammak-nameplate]
     paths:
       - ".github/workflows/build-installer-linux.yml"
+      - "packages/nameplate.txt"
       - "packages/dashboard.zip"
 
 permissions:
@@ -57,6 +58,16 @@ jobs:
           # It runs on the head unit, so it must be a 32-bit ARM ELF, not something else.
           file "$RUNNER_TEMP/helper/gaugedeck-fileops" | tee /dev/stderr | grep -q 'ELF 32-bit.*ARM'
           sha256sum "$RUNNER_TEMP/helper/gaugedeck-fileops"
+
+      - name: Draw the nameplate from packages/nameplate.txt
+        run: |
+          python3 source/tools/set_nameplate.py --repo . --preview "$RUNNER_TEMP/nameplate-preview.png"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$RUNNER_TEMP/nameplate-preview.png" "$RUNNER_TEMP/out/nameplate-preview.png"
+          # Also make a ready-to-copy ShiftDeck folder for a manual install
+          mkdir -p "$RUNNER_TEMP/sd" && cd "$RUNNER_TEMP/sd"
+          unzip -q -o "$GITHUB_WORKSPACE/packages/dashboard.zip" "ShiftDeck/*"
+          zip -q -r "$RUNNER_TEMP/out/ShiftDeck-custom-manual-install.zip" ShiftDeck
 
       - name: Stage payload (verifies every packaged file against SHA256SUMS)
         working-directory: source/tools/desktop-installer
