@@ -14,7 +14,7 @@ permissions:
 jobs:
   installer:
     # macOS is required: build-release.sh uses lipo, codesign, plutil and ditto.
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
