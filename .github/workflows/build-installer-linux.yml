@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/build-installer-linux.yml"
       - "packages/nameplate.txt"
+      - "source/tools/set_nameplate.py"
       - "packages/dashboard.zip"
 
 permissions:
