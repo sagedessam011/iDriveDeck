@@ -2,11 +2,6 @@ name: Build desktop installer (SAMMAK ShiftDeck)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [sammak-nameplate]
-    paths:
-      - ".github/workflows/build-installer.yml"
-      - "packages/dashboard.zip"
 
 permissions:
   contents: read

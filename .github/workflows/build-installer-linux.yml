@@ -1,0 +1,85 @@
+name: Build desktop installer on Linux (SAMMAK ShiftDeck)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [sammak-nameplate]
+    paths:
+      - ".github/workflows/build-installer-linux.yml"
+      - "packages/dashboard.zip"
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: source/tools/desktop-installer/go.mod
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Pillow
+        run: python3 -m pip install pillow
+
+      - name: Fetch the QNX gaugedeck-fileops helper from the project's releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM: inotbarnacle/iDriveDeck
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/helper"
+          found=""
+          for tag in $(gh release list --repo "$UPSTREAM" --limit 30 --json tagName --jq '.[].tagName'); do
+            for asset in $(gh release view "$tag" --repo "$UPSTREAM" --json assets --jq '.assets[].name' | grep -E '\.(zip|tar|tar\.gz|tgz)$' || true); do
+              case "$asset" in *macOS*|*Windows*|*Installer*) continue ;; esac
+              rm -rf "$RUNNER_TEMP/dl"/*
+              gh release download "$tag" --repo "$UPSTREAM" --pattern "$asset" --dir "$RUNNER_TEMP/dl"
+              f="$RUNNER_TEMP/dl/$asset"
+              case "$asset" in
+                *.zip) member=$(unzip -Z1 "$f" | grep -E '(^|/)tools/gaugedeck-fileops$' | head -1 || true)
+                       [ -n "$member" ] && unzip -p "$f" "$member" > "$RUNNER_TEMP/helper/gaugedeck-fileops" ;;
+                *)     member=$(tar -tf "$f" | grep -E '(^|/)tools/gaugedeck-fileops$' | head -1 || true)
+                       [ -n "$member" ] && tar -xOf "$f" "$member" > "$RUNNER_TEMP/helper/gaugedeck-fileops" ;;
+              esac
+              if [ -n "${member:-}" ]; then found="$tag/$asset"; break 2; fi
+            done
+          done
+          [ -n "$found" ] || { echo "No release archive containing tools/gaugedeck-fileops was found" >&2; exit 1; }
+          echo "Helper taken from $found"
+          chmod +x "$RUNNER_TEMP/helper/gaugedeck-fileops"
+          # It runs on the head unit, so it must be a 32-bit ARM ELF, not something else.
+          file "$RUNNER_TEMP/helper/gaugedeck-fileops" | tee /dev/stderr | grep -q 'ELF 32-bit.*ARM'
+          sha256sum "$RUNNER_TEMP/helper/gaugedeck-fileops"
+
+      - name: Stage payload (verifies every packaged file against SHA256SUMS)
+        working-directory: source/tools/desktop-installer
+        run: python3 stage-payload.py ../../.. "$RUNNER_TEMP/helper/gaugedeck-fileops"
+
+      - name: Test and cross-compile
+        working-directory: source/tools/desktop-installer
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -eu
+          go test -count=1 ./...
+          out="$RUNNER_TEMP/out"; mkdir -p "$out/mac-apple-silicon" "$out/mac-intel" "$out/windows-x64" "$out/windows-arm64"
+          GOOS=darwin  GOARCH=arm64 go build -trimpath -o "$out/mac-apple-silicon/ID6AppsInstaller" .
+          GOOS=darwin  GOARCH=amd64 go build -trimpath -o "$out/mac-intel/ID6AppsInstaller" .
+          GOOS=windows GOARCH=amd64 go build -trimpath -o "$out/windows-x64/ID6AppsInstaller.exe" .
+          GOOS=windows GOARCH=arm64 go build -trimpath -o "$out/windows-arm64/ID6AppsInstaller.exe" .
+          chmod +x "$out"/mac-*/ID6AppsInstaller
+          cp ../../../Installer.md "$out/README-Installer.md"
+          file "$out"/*/ID6AppsInstaller*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ID6Apps-Installer-SAMMAK-linux-build
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
