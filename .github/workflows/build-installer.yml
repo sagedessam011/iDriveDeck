@@ -24,39 +24,24 @@ jobs:
       - name: Install Pillow
         run: python3 -m pip install pillow
 
-      - name: Fetch the QNX gaugedeck-fileops helper from the project's releases
+      - name: Download and verify the matching v0.8.1 payload
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM: inotbarnacle/iDriveDeck
         run: |
-          set -eu
-          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/helper"
-          found=""
-          for tag in $(gh release list --repo "$UPSTREAM" --limit 30 --json tagName --jq '.[].tagName'); do
-            for asset in $(gh release view "$tag" --repo "$UPSTREAM" --json assets --jq '.assets[].name' | grep -E '\.(zip|tar|tar\.gz|tgz)$' || true); do
-              case "$asset" in *macOS*|*Windows*|*Installer*) continue ;; esac
-              rm -rf "$RUNNER_TEMP/dl"/*
-              gh release download "$tag" --repo "$UPSTREAM" --pattern "$asset" --dir "$RUNNER_TEMP/dl"
-              f="$RUNNER_TEMP/dl/$asset"
-              case "$asset" in
-                *.zip) member=$(unzip -Z1 "$f" | grep -E '(^|/)tools/gaugedeck-fileops$' | head -1 || true)
-                       [ -n "$member" ] && unzip -p "$f" "$member" > "$RUNNER_TEMP/helper/gaugedeck-fileops" ;;
-                *)     member=$(tar -tf "$f" | grep -E '(^|/)tools/gaugedeck-fileops$' | head -1 || true)
-                       [ -n "$member" ] && tar -xOf "$f" "$member" > "$RUNNER_TEMP/helper/gaugedeck-fileops" ;;
-              esac
-              if [ -n "${member:-}" ]; then found="$tag/$asset"; break 2; fi
-            done
-          done
-          [ -n "$found" ] || { echo "No release archive containing tools/gaugedeck-fileops was found" >&2; exit 1; }
-          echo "Helper taken from $found"
-          chmod +x "$RUNNER_TEMP/helper/gaugedeck-fileops"
-          # It runs on the head unit, so it must be a 32-bit ARM ELF, not something else.
-          file "$RUNNER_TEMP/helper/gaugedeck-fileops" | tee /dev/stderr | grep -q 'ELF 32-bit.*ARM'
-          shasum -a 256 "$RUNNER_TEMP/helper/gaugedeck-fileops"
+          archive="$RUNNER_TEMP/iDriveDeck-v0.8.1-payloads.zip"
+          gh release download installer-v0.8.1 --repo inotbarnacle/iDriveDeck --pattern "iDriveDeck-v0.8.1-payloads.zip" --dir "$RUNNER_TEMP"
+          echo "e5dedae01c8ca6d29bfc7297f8cd3b91979ea51b8d130c306a4202c29dd02445  $archive" | shasum -a 256 -c -
+          unzip -q "$archive" payload/tools/gaugedeck-fileops -d "$RUNNER_TEMP"
+
+      - name: Apply the configured nameplate
+        run: python3 source/tools/set_nameplate.py --repo .
 
       - name: Stage payload (verifies every packaged file against SHA256SUMS)
         working-directory: source/tools/desktop-installer
-        run: python3 stage-payload.py ../../.. "$RUNNER_TEMP/helper/gaugedeck-fileops"
+        run: |
+          python3 stage-payload.py ../../.. "$RUNNER_TEMP/payload/tools/gaugedeck-fileops"
+          # Keep the custom standard menus and add the matching full-screen and EntryNav2 files.
+          unzip -qn "$RUNNER_TEMP/iDriveDeck-v0.8.1-payloads.zip" 'payload/ID6*' 'payload/entrynav/*' 'payload/layouts/*/ID6*'
 
       - name: Build installer (runs the Go tests, builds macOS and Windows)
         working-directory: source/tools/desktop-installer
