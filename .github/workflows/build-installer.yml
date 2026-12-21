@@ -11,23 +11,27 @@ jobs:
     # macOS is required: build-release.sh uses lipo, codesign, plutil and ditto.
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: source/tools/desktop-installer/go.mod
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
-      - name: Install Pillow
-        run: python3 -m pip install pillow
+      - name: Install artwork and ARM test dependencies
+        run: python3 -m pip install pillow -r source/fullscreen/shiftdeck/requirements.txt
 
       - name: Download and verify the matching v0.8.1 payload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          sh source/fullscreen/shiftdeck/get-toolchain.sh
           archive="$RUNNER_TEMP/iDriveDeck-v0.8.1-payloads.zip"
           gh release download installer-v0.8.1 --repo inotbarnacle/iDriveDeck --pattern "iDriveDeck-v0.8.1-payloads.zip" --dir "$RUNNER_TEMP"
           echo "e5dedae01c8ca6d29bfc7297f8cd3b91979ea51b8d130c306a4202c29dd02445  $archive" | shasum -a 256 -c -
@@ -43,13 +47,16 @@ jobs:
           # Keep the custom standard menus and add the matching full-screen and EntryNav2 files.
           unzip -qn "$RUNNER_TEMP/iDriveDeck-v0.8.1-payloads.zip" 'payload/ID6*' 'payload/entrynav/*' 'payload/layouts/*/ID6*'
 
+      - name: Compare all dashboards and test custom ShiftDeck on emulated ARM
+        run: sh source/fullscreen/shiftdeck/build.sh
+
       - name: Build installer (runs the Go tests, builds macOS and Windows)
         working-directory: source/tools/desktop-installer
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           sh build-release.sh template "$RUNNER_TEMP/out"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ID6Apps-Installer-SAMMAK
           path: ${{ runner.temp }}/out/*.zip

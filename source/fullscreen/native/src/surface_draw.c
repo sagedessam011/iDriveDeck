@@ -1,4 +1,5 @@
 #include "surface_draw.h"
+#include "shift_alert.h"
 #include "surface_assets.h"
 #include "library_font.h"
 #include "mhd_logo.h"
@@ -23,6 +24,7 @@ struct themed_canvas {
     enum canvas_channel_order order;
     unsigned accent_rgb;
     unsigned theme, wallpaper;
+    bool inverted_alert;
 };
 enum { background = 0x101113, panel = 0x1c1e22,
        frame = 0x383b42,
@@ -246,7 +248,10 @@ static unsigned sample_ink(const unsigned char *top, const unsigned char *bottom
     return (a*(256-fraction_y) + b*fraction_y + 32768) >> 16;
 }
 
-static void text(struct themed_canvas c, int x, int y, const char *label, unsigned color, int size)
+struct name_fill { int start, span, end; };
+
+static void text_run(struct themed_canvas c, int x, int y, const char *label, unsigned color,
+                     int size, const struct name_fill *fill_run)
 {
     const int basis = size >= 21 ? 64 : 24;
     const int rows = size >= 21 ? 72 : 29;
@@ -283,11 +288,26 @@ static void text(struct themed_canvas c, int x, int y, const char *label, unsign
             for (int col=0; col<span; ++col, pixel+=4) {
                 unsigned a = sample_ink(upper,lower,g->width,col*sx,mask_y&255);
                 if (!a) continue;
+                unsigned ink_rgb[3];
+                const unsigned *src=channels;
+                if (fill_run && left+col < fill_run->end) {
+                    unsigned weight=(left+col-fill_run->start)*255/fill_run->span;
+                    unsigned lit=canvas_color(c,blend_rgb(0x27d3ff,0x4589ff,weight));
+                    ink_rgb[0]=lit>>16;
+                    ink_rgb[1]=(lit>>8)&255;
+                    ink_rgb[2]=lit&255;
+                    src=ink_rgb;
+                }
                 for (unsigned k=0; k<3; ++k)
-                    pixel[k] = (channels[k]*a+pixel[k]*(255-a)+127)/255;
+                    pixel[k] = (src[k]*a+pixel[k]*(255-a)+127)/255;
             }
         }
     }
+}
+
+static void text(struct themed_canvas c, int x, int y, const char *label, unsigned color, int size)
+{
+    text_run(c,x,y,label,color,size,NULL);
 }
 
 static void center(struct themed_canvas c, int x, int y, const char *label, unsigned color, int size)
@@ -674,15 +694,43 @@ unsigned surface_tach(const struct surface_state *s)
     return end != s->values[1] && rpm >= 0 && rpm <= 20000 ? (unsigned)rpm+1 : 0;
 }
 
-static void tachometer(struct themed_canvas c, unsigned rpm, int y, int height, bool marks)
+/* Each 200 RPM segment has two 100 RPM halves. Keep the original
+ * illumination steps below the target, except for a split at the target. */
+static unsigned tach_color(unsigned start, unsigned end, unsigned rpm,
+                           unsigned target, bool shifting)
+{
+    if (start>=target) {
+        /* Light the leading edge with the final shift lamp, without easing. */
+        return shifting && (start==target || rpm>=end) ? 0xff4b50 : 0x432124;
+    }
+    if (rpm < (end<target ? end : target)) return 0x1b222d;
+    if (start>=target-1200) return 0xf4a941;
+    return start>=3400 ? 0x647bff : 0x22adfa;
+}
+
+static void tachometer(struct themed_canvas c, unsigned rpm, unsigned target,
+                       bool shifting, int y, int height, bool marks)
 {
     for (int i=0; i<40; ++i) {
         int x=25+i*14, h=height-8+i/4;
-        unsigned color = i>33 ? 0xff4b50 : i>27 ? 0xf4a941 : i>16 ? 0x647bff : 0x22adfa;
-        unsigned step = (unsigned)(i+1)*200;
-        if (rpm < step) color = i>33 ? 0x432124 : 0x1b222d;
-        for (int row=0; row<h; ++row)
-            fill(c,x+(h-row)/6,y+height-row,10,1,color);
+        unsigned start=(unsigned)i*200, end=start+200;
+        unsigned left=tach_color(start,end,rpm,target,shifting);
+        unsigned right=tach_color(start+100,end,rpm,target,shifting);
+        int split=5;
+        /* At the scale maximum there is no next segment. Mark the end cap. */
+        if (target==8000 && end==target) {
+            split=8;
+            right=shifting ? 0xff4b50 : 0x432124;
+        }
+        for (int row=0; row<h; ++row) {
+            int column=x+(h-row)/6;
+            int line=y+height-row;
+            if (left==right) fill(c,column,line,10,1,left);
+            else {
+                fill(c,column,line,split,1,left);
+                fill(c,column+split,line,10-split,1,right);
+            }
+        }
     }
     if (marks) {
         for (int i=0; i<9; ++i) {
@@ -693,22 +741,89 @@ static void tachometer(struct themed_canvas c, unsigned rpm, int y, int height, 
     }
 }
 
-static void draw_shift(struct themed_canvas c, const struct surface_state *s)
+/* Keep the pulse inside the central readout. Invert the contrast instead
+ * of blanking the numbers or flashing the whole dashboard. */
+static unsigned alert_ink(struct themed_canvas c)
+{
+    return c.inverted_alert ? 0xffffff : 0xff4b50;
+}
+
+static void shift_warning(struct themed_canvas c)
+{
+    rounded(c,168,59,304,80,c.inverted_alert ? 0x851021 : 0xff303c);
+    rounded(c,171,62,298,74,c.inverted_alert ? 0xbf1023 : 0x090b0e);
+    /* Paired inward chevrons remain visible without relying on color. */
+    for (int dy=-11;dy<=11;dy++) {
+        int offset=(11-abs(dy))*2/3;
+        for (int i=0;i<2;i++) {
+            int x=184+i*12+offset;
+            fill(c,x,87+dy,6,1,alert_ink(c));
+            fill(c,640-x-6,87+dy,6,1,alert_ink(c));
+        }
+    }
+}
+
+/* Reserve the original caption area. Keep both side cards and the bar fixed.
+ * Use the same eased RPM as the bar but trigger red on the first live sample. */
+static void shift_caption(struct themed_canvas c, const struct shift_nameplate *plate,
+                          const char *digits, unsigned sample, unsigned rpm, unsigned target)
+{
+    const bool warning=sample && sample-1>=target;
+    unsigned units=warning ? alert_ink(c) : muted;
+    if (!plate || !plate->text[0]) {
+        center(c,320,warning ? 117 : 120,"ENGINE RPM",units,13);
+        return;
+    }
+    text(c,320+word_width(digits,53)/2+9,94,"RPM",units,14);
+
+    char spaced[2*shift_name_max];
+    size_t count=0;
+    for (const char *p=plate->text; *p; ++p) {
+        if (count) spaced[count++]=' ';
+        spaced[count++]=*p;
+    }
+    spaced[count]=0;
+    const int max_width=284;
+    int size=21;
+    const char *label=word_width(spaced,size)<=max_width ? spaced : plate->text;
+    while (size>10 && word_width(label,size)>max_width) --size;
+    int width=word_width(label,size);
+    int x=320-width/2, y=115+(21-size)/2;
+    if (warning) {
+        text(c,x,y-2,label,alert_ink(c),size);
+        return;
+    }
+    if (c.theme==theme_carplay || c.theme==theme_frutiger)
+        rounded(c,x-6,115,width+12,24,background);
+    int start=x*c.width/logical_width;
+    int span=(x+width)*c.width/logical_width-start;
+    if (!sample) rpm=0;
+    if (rpm>target) rpm=target;
+    struct name_fill fill={start,span,start+(int)(rpm*span/target)};
+    text_run(c,x,y,label,0x8496ac,size,&fill);
+}
+
+static void draw_shift(struct themed_canvas c, const struct surface_state *s,
+                       const struct shift_nameplate *plate)
 {
     unsigned sample = surface_tach(s);
     unsigned visual = sample && s->tach_visual ? s->tach_visual : sample;
     unsigned rpm = visual ? visual-1 : 0;
-    const unsigned target = s->shift_target >= 6000 && s->shift_target <= 8000 ? s->shift_target : 6500;
-    for (int i=0; i<12; ++i) {
-        unsigned trigger = target - (11u-i)*200u;
-        unsigned color = i>8 ? 0xff4b50 : i>5 ? 0xffb34a : active;
+    const unsigned target = shift_target_rpm(s->shift_target);
+    const enum shift_cue cue=shift_cue_for(sample,target);
+    for (int i=0; i<=last_shift_lamp; ++i) {
+        unsigned trigger = shift_lamp_rpm(target,i);
+        unsigned color = i>=first_red_lamp ? 0xff4b50 : i>=first_amber_lamp ? 0xffb34a : active;
         fill(c,138+31*i,51,24,6,sample && sample-1 >= trigger ? color : gauge_track(c));
     }
-    tachometer(c,rpm,140,39,true);
+    tachometer(c,rpm,target,cue==shift_now,140,39,true);
     char digits[16] = "--";
     if (sample) snprintf(digits,sizeof digits,"%u",(sample-1+5u)/10u*10u);
-    center(c,320,61,digits,bright,53);
-    center(c,320,120,"ENGINE RPM",muted,13);
+    if (cue==shift_now) shift_warning(c);
+    unsigned digit_color=cue==shift_now ? alert_ink(c) : cue==shift_orange ? 0xff782b :
+                         cue==shift_amber ? 0xffb34a : bright;
+    center(c,320,61,digits,digit_color,53);
+    shift_caption(c,plate,digits,sample,rpm,target);
     char target_text[24];
     snprintf(target_text,sizeof target_text,"Target %u RPM",target);
     button(c,479,4,138,24,target_text,s->selection==216);
@@ -904,7 +1019,8 @@ static void draw_road(struct themed_canvas c, const struct surface_state *state)
     }
 }
 
-static void draw_surface(struct themed_canvas c, const struct surface_state *s)
+static void draw_surface(struct themed_canvas c, const struct surface_state *s,
+                         const struct shift_nameplate *plate)
 {
     theme_background(c);
     if (companion_surface_page(s->page)) { draw_companion(c,s); return; }
@@ -912,7 +1028,7 @@ static void draw_surface(struct themed_canvas c, const struct surface_state *s)
     if (s->page >= surface_home) { hub(c,s); return; }
     titlebar(c,surface_titles[s->page]);
     switch (s->page) {
-    case surface_shift: draw_shift(c,s); break;
+    case surface_shift: draw_shift(c,s,plate); break;
     case surface_boost: draw_boost(c,s); break;
     case surface_warm: draw_warm(c,s); break;
     case surface_beamer: draw_beamer(c,s); break;
@@ -979,12 +1095,25 @@ static void draw_surface(struct themed_canvas c, const struct surface_state *s)
     if (s->status[0]) text(c,26,211,s->status,muted,13);
 }
 
-void surface_draw_themed(struct canvas canvas, const struct surface_state *state, unsigned theme, unsigned wallpaper)
+void surface_draw_frame(struct canvas canvas, const struct surface_state *state,
+                        unsigned theme, unsigned wallpaper, const struct shift_nameplate *plate,
+                        bool inverted_alert)
 {
     struct themed_canvas c = {canvas.buffer,canvas.width,canvas.height,canvas.stride,canvas.order,canvas.accent_rgb,
                               theme < theme_count ? theme : theme_default,
-                              wallpaper < theme_wallpaper_count ? wallpaper : 0};
-    draw_surface(c,state);
+                              wallpaper < theme_wallpaper_count ? wallpaper : 0, inverted_alert};
+    draw_surface(c,state,plate);
+}
+
+void surface_draw_configured(struct canvas canvas, const struct surface_state *state,
+                             unsigned theme, unsigned wallpaper, const struct shift_nameplate *plate)
+{
+    surface_draw_frame(canvas,state,theme,wallpaper,plate,false);
+}
+
+void surface_draw_themed(struct canvas canvas, const struct surface_state *state, unsigned theme, unsigned wallpaper)
+{
+    surface_draw_configured(canvas,state,theme,wallpaper,NULL);
 }
 
 void surface_draw(struct canvas canvas, const struct surface_state *state)

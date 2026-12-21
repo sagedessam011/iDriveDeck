@@ -47,6 +47,7 @@ func main() {
 	var operations sync.Mutex
 	mux := http.NewServeMux()
 	html, _ := page.ReadFile("index.html")
+	html = shiftPage(html)
 	mux.HandleFunc(prefix, func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host {
 			http.Error(w, "Invalid host", 403)

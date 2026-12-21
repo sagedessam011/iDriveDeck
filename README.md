@@ -7,7 +7,9 @@ Videos of the latest update can be found on Instagram at [@b58devkev](https://ww
 
 > **v0.8.0 has been withdrawn.** Some NBT Evo head units repeatedly restarted after installing the update. v0.8.1 excludes HUD-Deck and uses the standard CarPlayDeck integration. If you are affected by a startup loop, use the recovery-only utility for [macOS](https://github.com/inotbarnacle/iDriveDeck/releases/download/installer-v0.7.22/iDriveDeck-Recovery-macOS.zip) or [Windows](https://github.com/inotbarnacle/iDriveDeck/releases/download/installer-v0.7.22/iDriveDeck-Recovery-Windows.zip). It retries SSH during startup and moves HUD-Deck to a backup. A HUD fix is being tested.
 
-[Download v0.8.1 for macOS or Windows](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.8.1) · [Installation guide](Installer.md) · [Change notes](CHANGELOG.md)
+[Custom ShiftDeck builds for sammak-nameplate](https://github.com/sagedessam011/iDriveDeck/actions/workflows/build-installer-linux.yml?query=branch%3Asammak-nameplate) · [Original upstream v0.8.1](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.8.1) · [Installation guide](Installer.md) · [Change notes](CHANGELOG.md)
+
+On this branch the [full desktop installer](Installer.md) includes the custom full-screen ShiftDeck when you select it. The Windows x64 artifact is **iDriveDeck-Windows-x64**. Keep every other menu you want selected during a replacement install. The windowed artwork remains in the standard dashboard package.
 
 ## NBT Evo ID6
 

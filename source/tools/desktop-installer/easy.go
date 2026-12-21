@@ -9,6 +9,7 @@ import (
 )
 
 type request struct {
+	Nameplate                           *string
 	Apps                                []string
 	EntryPassword, Projection, Platform string
 	EntryNav, Fullscreen                bool
@@ -131,6 +132,11 @@ func perform(in request) outcome {
 				return fail(err)
 			}
 			in.Fullscreen = true
+		}
+	}
+	if !in.Uninstall {
+		if _, _, err := shiftPayload(selection, in.Nameplate); err != nil {
+			return fail(err)
 		}
 	}
 	in.normalizeAddresses()
@@ -263,7 +269,7 @@ func perform(in request) outcome {
 		}
 		return outcome{State: "checked", Message: message}
 	}
-	backup, err := installReplacing(runner, target.Gateway, result.screen, false, true, selection...)
+	backup, err := installConfigured(runner, target.Gateway, result.screen, false, true, in.Nameplate, selection...)
 	if err != nil {
 		if backup != "" {
 			return fail(fmt.Errorf("%w. Head-unit transaction folder %s", err, backup))

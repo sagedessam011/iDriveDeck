@@ -526,6 +526,14 @@ func install(r remoteRunner, gateway string, screen panel, recoverLock bool, sel
 }
 
 func installReplacing(r remoteRunner, gateway string, screen panel, recoverLock, replaceAll bool, selection ...plugin) (string, error) {
+	return installConfigured(r, gateway, screen, recoverLock, replaceAll, nil, selection...)
+}
+
+func installConfigured(r remoteRunner, gateway string, screen panel, recoverLock, replaceAll bool, nameplate *string, selection ...plugin) (string, error) {
+	customRenderer, plate, err := shiftPayload(selection, nameplate)
+	if err != nil {
+		return "", err
+	}
 	if len(selection) == 0 {
 		selection = apps
 	}
@@ -649,6 +657,11 @@ func installReplacing(r remoteRunner, gateway string, screen panel, recoverLock,
 			filesData[name] = data
 		}
 		if app.name == "ID6LibraryLab" {
+			if customRenderer != nil {
+				filesData[rendererName] = customRenderer
+				filesData["nameplate.txt"] = plate
+				expected = append(expected, "nameplate.txt")
+			}
 			filesData["screen-size.txt"] = []byte(fmt.Sprintf("%d %d\n", screen.width, screen.height))
 			usbPanel := screen
 			if screen != (panel{1440, 540}) && screen != (panel{1920, 720}) {

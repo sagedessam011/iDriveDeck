@@ -1,6 +1,18 @@
 # iDriveDeck Desktop Installer v0.8.1
 
-[Download the installer](https://github.com/inotbarnacle/iDriveDeck/releases/tag/installer-v0.8.1). The macOS app supports Apple silicon and Intel Macs. On Windows, open the x64 folder for Intel or AMD PCs, or the ARM64 folder for Windows on ARM.
+[Get the full installer with custom ShiftDeck](https://github.com/sagedessam011/iDriveDeck/actions/workflows/build-installer-linux.yml?query=branch%3Asammak-nameplate). The macOS app supports Apple silicon and Intel Macs. For Windows on Intel or AMD, extract the Windows x64 ZIP and open **ID6AppsInstaller.exe**. In the multi-platform download, use the windows-x64 folder for Intel or AMD PCs, or windows-arm64 for Windows on ARM.
+
+## Custom ShiftDeck on sammak-nameplate
+
+This is the complete iDriveDeck installer. For NBT Evo ID6 choose **Install full-screen apps** and select **ShiftDeck**. The field below the checkbox defaults to SAGED in this build. Enter 1–24 printable ASCII characters. The label appears below the RPM number. The red zone moves with the target. The RPM digits turn amber, then orange. At the target, the digits and name alternate between red on black and white on crimson every 300 ms.
+
+**Select every menu you want to keep, including CarPlayDeck if installed.** As in the upstream installer, a full replacement can retire unchecked menus and remove an unchecked managed CarPlayDeck. Run **Check compatibility** before installing. Record the backup path. Only restart after successful verification. If publication or verification fails, keep the transaction folder and lock for inspection.
+
+A full install without ShiftDeck uses the original shared renderer. With ShiftDeck selected, all full-screen menus use the custom renderer. Signed full-screen USB updates requiring the original renderer hash may report a mismatch. Use the matching desktop build for reinstallation. The USB signature and hash checks are unchanged.
+
+The unsigned Windows installer and ARM images are for parked testing. Verify the nameplate, target picker, Back button, other menus and camera handoff while parked. Use the preview images for high-RPM behavior. Physical head-unit operation has not been verified.
+
+The QNX target uses [NBTFoundry toolchains v1.4.0](https://github.com/NBTFoundry/toolchains/tree/v1.4.0/qnx) with unmodified MPL-2.0 components. See the included licenses.
 
 ## Enable temporary SSH first
 

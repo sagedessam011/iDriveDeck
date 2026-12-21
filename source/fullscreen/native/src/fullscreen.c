@@ -134,6 +134,9 @@ int main(int argc, char **argv)
 
     result = 0;
     unsigned index = 0;
+    /* Read once at startup. An absent or invalid file keeps the original caption. */
+    struct shift_nameplate plate;
+    shift_name_read(&plate,"/var/opt/hmi/data/ID5/Plugins/ID6LibraryLab/nameplate.txt");
     struct surface_state rendered;
     memset(&rendered,0,sizeof rendered);
     unsigned last_page = surface_hidden;
@@ -143,7 +146,8 @@ int main(int argc, char **argv)
     struct surface_stream stream;
     stream.used = 0;
     struct surface_animation animation = {0};
-    uint64_t next_frame = 0;
+    uint64_t next_frame = 0, last_input = 0;
+    bool rendered_inverted=false;
     while (running && getppid() > 1) {
         fd_set available;
         struct timeval deadline = {1,0};
@@ -165,6 +169,8 @@ int main(int argc, char **argv)
             break;
         }
         uint64_t now = monotonic_ms();
+        /* Local flash timers must never keep a stale telemetry channel alive. */
+        if (!ready && now-last_input>=1000) break;
         if (ready) {
             bool changed_page;
             enum surface_read received = surface_read_latest(STDIN_FILENO, &stream, &incoming, &changed_page);
@@ -193,6 +199,7 @@ int main(int argc, char **argv)
                 animation.page=surface_hidden;
                 continue;
             }
+            last_input=now;
             clean_state(&incoming);
             if (changed_page) animation.page = surface_hidden;
             tach_animation_update(&animation,&incoming,now);
@@ -200,6 +207,13 @@ int main(int argc, char **argv)
         incoming.tach_visual = tach_animation_value(&animation,now);
         next_frame = incoming.tach_visual == animation.target ? 0 :
                      now + ((now-animation.since)%3u == 0 ? 16u : 17u);
+        const bool inverted_alert=shift_flash_inverted(&animation,now);
+        unsigned delay=shift_flash_delay(&animation,now);
+        if (delay) {
+            uint64_t edge=now+delay;
+            if (edge>last_input+1000) edge=last_input+1000;
+            if (!next_frame || edge<next_frame) next_frame=edge;
+        }
         stage = "Screen post";
         bool style_changed=false;
         if (now-style_checked>=200u) {
@@ -210,13 +224,14 @@ int main(int argc, char **argv)
             accent=next_accent;
             style_checked=now;
         }
-        if (!has_frame || style_changed || memcmp(&rendered,&incoming,sizeof incoming)) {
+        if (!has_frame || style_changed || inverted_alert!=rendered_inverted || memcmp(&rendered,&incoming,sizeof incoming)) {
             // The NBT Evo OMAP compositor presents these Screen buffer bytes in B,G,R,A order.
             struct canvas canvas = {pixels[index], (int)width, (int)height, strides[index], canvas_bgra, accent};
-            surface_draw_themed(canvas,&incoming,theme.theme,theme.wallpaper);
+            surface_draw_frame(canvas,&incoming,theme.theme,theme.wallpaper,&plate,inverted_alert);
             if (screen_post_window(window,buffers[index],1,rect,0) != 0) { result=1; break; }
             index ^= 1;
             rendered=incoming;
+            rendered_inverted=inverted_alert;
             has_frame=true;
         }
         if (!shown && use_layer_manager) {

@@ -20,6 +20,9 @@ dialog{width:min(31rem,calc(100% - 32px));border-radius:12px;border:1px solid #5
 .toolbar{position:sticky;bottom:0;z-index:1;background:#101112;border-top:1px solid var(--line);padding:14px 0;margin-top:16px}
 .toolbar .actions{border:0;padding:0}#status{margin:9px 0 0;max-height:10rem;overflow:auto}#status:empty{display:none}
 @media(max-width:438px){.toolbar{position:static}}
+#shift-settings{display:block;padding:0 16px 12px 46px;font-size:.9rem}
+#shift-settings[hidden]{display:none}
+#shift-name{width:100%;margin-top:5px}
 </style>
 <main>
 <header><div class="wordmark"><span class="mark" aria-hidden="true"></span>iDriveDeck</div>
@@ -33,7 +36,9 @@ dialog{width:min(31rem,calc(100% - 32px));border-radius:12px;border:1px solid #5
 <fieldset id="remove-menus" hidden disabled><legend class="mode-title">Menus to uninstall</legend><div id="remove-catalog"></div></fieldset>
 <fieldset id="entry-menus" hidden disabled><legend class="mode-title">EntryNav2 menus</legend>
 <label class="resolution">Display resolution<select id="entry-resolution"><option value="">Automatic</option><option value="1280x480">1280 × 480</option><option value="800x480">800 × 480</option></select></label><div id="entry-catalog"></div></fieldset>
-<fieldset id="fullscreen-menus" hidden disabled><legend class="mode-title">Full-screen apps</legend><div id="full-catalog"></div></fieldset>
+<fieldset id="fullscreen-menus" hidden disabled><legend class="mode-title">Full-screen apps</legend><div id="full-catalog"></div>
+<label id="shift-settings" hidden>ShiftDeck nameplate
+<input id="shift-name" name="Nameplate" value="@SHIFT_NAME@" maxlength="24" required autocomplete="off"></label></fieldset>
 <fieldset id="full-remove-menus" hidden disabled><legend class="mode-title">Full-screen apps to uninstall</legend><div id="full-remove-catalog"></div></fieldset>
 <fieldset id="projection" hidden disabled><legend class="mode-title">CarPlayDeck</legend>
 <div class="group" id="evo-projection"><h2>NBT Evo · iDrive 6</h2>
@@ -124,6 +129,10 @@ function buildCatalog(mode, entryRemove = false) {
       if (note) { const extra = document.createElement('em'); extra.textContent = note; copy.append(extra); }
       row.append(copy);
       box.append(row);
+      if (mode === 'full' && id === 'ShiftDeck') {
+        detail.textContent = 'Custom nameplate, adjustable red zone and flashing RPM warning.';
+        box.append(byID('shift-settings'));
+      }
     }
     if (box.children.length > 1) columns[section === 'Driver instruments' || section === 'Vehicle tools' ? 0 : 1].append(box);
   }
@@ -137,6 +146,8 @@ function activeChoices() {
 }
 function updateCount() {
   const choices = activeChoices();
+  const shift = choices.some(c => c.name === 'fullApp' && c.value === 'ShiftDeck' && c.checked);
+  byID('shift-settings').hidden = byID('shift-name').disabled = !shift;
   byID('selection-count').textContent = `${choices.filter(input => input.checked).length} of ${choices.length} selected`;
 }
 for (const [id, checked] of [['select-all',true],['clear-all',false]]) {
@@ -258,7 +269,7 @@ form.addEventListener('submit', event => {
   run({Platform: platform.value, Apps: apps, Head: byID('head').value, Gateway: byID('gateway').value,
        Version: entry ? '' : byID('version').value, DisplayResolution: byID(entry ? 'entry-resolution' : 'resolution').value,
        EntryNav: entry, EntryPassword: entry ? byID('entry-password').value : '',
-       Fullscreen: full, Uninstall: removing,
+       Fullscreen: full, Uninstall: removing, Nameplate: fields.get('Nameplate'),
        CheckOnly: checkOnly, WiFi: byID('adapter').value === 'wifi'});
 });
 dialog.addEventListener('close', () => {

@@ -27,6 +27,7 @@ for arch in arm64 x86_64; do
 done
 file "$dist/windows/"*/ID6AppsInstaller.exe
 for target in mac windows; do
+    cp "$installer/../../../build/shiftdeck/licenses/"* "$dist/$target/Licenses/"
     cp "$installer/Installer-Quick-Start.md" "$dist/$target/README.md"
     cp "$installer/../../third-party/CalgonDD-Custom-ID6-Apps-LICENSE.txt" "$dist/$target/Licenses/"
     cp "$installer/Licenses/CarPlayDeck-"* "$dist/$target/Licenses/"

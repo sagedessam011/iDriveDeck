@@ -9,6 +9,11 @@ on:
       - "packages/nameplate.txt"
       - "source/tools/set_nameplate.py"
       - "packages/dashboard.zip"
+      - "source/fullscreen/**"
+      - "source/tools/desktop-installer/**"
+      - "source/native/src/common/**"
+      - "source/native/src/ipc/**"
+      - "Installer.md"
 
 permissions:
   contents: read
@@ -17,7 +22,10 @@ jobs:
   installer:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Name the build after packages/nameplate.txt
         run: |
@@ -26,21 +34,22 @@ jobs:
           echo "BUILD_NAME=$name" >> "$GITHUB_ENV"
           echo "Build name: $name"
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: source/tools/desktop-installer/go.mod
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
-      - name: Install Pillow
-        run: python3 -m pip install pillow
+      - name: Install artwork and ARM test dependencies
+        run: python3 -m pip install pillow -r source/fullscreen/shiftdeck/requirements.txt
 
       - name: Download and verify the matching v0.8.1 payload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          sh source/fullscreen/shiftdeck/get-toolchain.sh
           archive="$RUNNER_TEMP/iDriveDeck-v0.8.1-payloads.zip"
           gh release download installer-v0.8.1 --repo inotbarnacle/iDriveDeck --pattern "iDriveDeck-v0.8.1-payloads.zip" --dir "$RUNNER_TEMP"
           echo "e5dedae01c8ca6d29bfc7297f8cd3b91979ea51b8d130c306a4202c29dd02445  $archive" | shasum -a 256 -c -
@@ -63,6 +72,9 @@ jobs:
           # Keep the custom standard menus and add the matching full-screen and EntryNav2 files.
           unzip -qn "$RUNNER_TEMP/iDriveDeck-v0.8.1-payloads.zip" 'payload/ID6*' 'payload/entrynav/*' 'payload/layouts/*/ID6*'
 
+      - name: Compare all dashboards and test custom ShiftDeck on emulated ARM
+        run: sh source/fullscreen/shiftdeck/build.sh
+
       - name: Test and cross-compile
         working-directory: source/tools/desktop-installer
         env:
@@ -78,9 +90,32 @@ jobs:
           chmod +x "$out"/mac-*/*-Installer
           cp ../../../Installer.md "$out/README-Installer.md"
           file "$out"/*/*-Installer*
+          cp -R ../../../build/shiftdeck/licenses "$out/ShiftDeck-licenses"
+          python3 ../../fullscreen/shiftdeck/windows.py "$out/windows-x64/${BUILD_NAME}-Installer.exe" "$RUNNER_TEMP/iDriveDeck-Windows-x64.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
+        with:
+          name: iDriveDeck-Windows-x64
+          path: ${{ runner.temp }}/iDriveDeck-Windows-x64.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v6
         with:
           name: ${{ env.BUILD_NAME }}-Installer
           path: ${{ runner.temp }}/out
           if-no-files-found: error
+
+  windows-smoke:
+    needs: installer
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: iDriveDeck-Windows-x64
+          path: build
+      - name: Check the full installer on loopback without a car
+        shell: pwsh
+        run: ./source/fullscreen/shiftdeck/windows-test.ps1
