@@ -7,7 +7,7 @@ RPM reaches the shift target.
 
 Usage: python3 set_nameplate.py [--repo REPO_ROOT] [--text TEXT] [--preview PNG]
 
-Safe to run repeatedly: only the strip above the bar is redrawn, so a new name replaces the old one.
+Safe to run repeatedly: the layout and name are regenerated from the same model IDs.
 It also updates ShiftDeck.xml (taller bar picture, no separate name picture, no SHIFT banner) and the
 SHA256SUMS entries, so stage-payload.py still verifies the package.
 """
@@ -35,7 +35,7 @@ MAX_TEXT_W, TRACKING = 640, 12
 BAR_Y_OLD, BAR_Y_NEW = 248, 248 - NAME_H
 
 DIM, RED = (111, 137, 164, 255), (255, 69, 72, 255)
-RAMP = ("#2373e7", "#3287f0", "#409af6", "#55acfd", "#70c4ff", "#ffc050", "#ff944d", "#ff7054")
+RAMP = ("#1db3f4", "#20aff9", "#24aefc", "#32aafa", "#637fff", "#637bff", "#ff6868", "#ff4548")
 
 
 def rgb(h):
@@ -84,6 +84,79 @@ def name_layers(text):
         gd.line([(col, 0), (col, NAME_H)], fill=rgb(RAMP[min(7, seg // 2)]))
     grad.putalpha(mask)
     return solid(DIM), grad, solid(RED), x0, x1
+
+
+def segmented_bar(step, alert):
+    bar = Image.new("RGBA", (BAR_W, BAR_H))
+    draw = ImageDraw.Draw(bar)
+    for i in range(40):
+        x = 2 + i * 27
+        color = "#542d30" if i >= 32 else "#202630"
+        if i * SWEEP_STEPS < step * 40:
+            color = RED if alert else RAMP[i // 5]
+        draw.polygon([(x, 2), (x+20, 2), (x+32, 73), (x+12, 73)], fill=color)
+    return bar
+
+
+def gallery_assets(replace, names):
+    white, muted = "#f0f4fb", "#a5b7cc"
+
+    def panel():
+        im = Image.new("RGBA", (266, 106))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((0, 0, 265, 105), 9, "#1c1e22", "#404651", 2)
+        return im, d
+
+    for ident, unit in ((55916, "mph"), (56660, "km/h")):
+        im, d = panel()
+        d.text((18, 11), "ROAD SPEED", muted, font(24))
+        d.text((140, 49), unit, white, font(38))
+        replace[f"{ident}.png"] = png(im)
+
+    # The distributed plugin and the source-built one use different target IDs.
+    for base, targets in ((55880, (5800, 6000, 6250, 6500, 6700)),
+                          (57000, range(6000, 8001, 100))):
+        for i, target in enumerate(targets):
+            im, d = panel()
+            d.text((18, 11), "SHIFT TARGET", muted, font(24))
+            d.text((18, 46), f"{target} RPM", white, font(42))
+            replace[f"{base+i}.png"] = png(im)
+
+    for count in range(14):
+        im = Image.new("RGBA", (1104, 34))
+        d = ImageDraw.Draw(im)
+        for i in range(12):
+            x = 192 + i*61
+            color = "#383c43" if i >= count else RED if count == 13 else "#63e6ac"
+            d.rectangle((x, 10, x+46, 21), color)
+        replace[f"{55866+count}.png"] = png(im)
+
+    im = Image.new("RGBA", (200, 32))
+    ImageDraw.Draw(im).text((100, 0), "ENGINE RPM", muted, font(23), anchor="mt")
+    replace["55917.png"] = png(im)
+    im = Image.new("RGBA", (1104, 49))
+    d = ImageDraw.Draw(im)
+    for i in range(9):
+        d.text((12+i*135, 6), str(i), muted, font(22), anchor="mt")
+    d.text((1067, 8), "×1000", muted, font(15), anchor="rt")
+    replace["55918.png"] = png(im)
+    if "55919.png" in names:
+        replace["55919.png"] = png(Image.new("RGBA", (1104, 49)))
+
+
+def gallery_layout(xml):
+    # Retain model bindings, options and the vehicle's native header.
+    boxes = {55: (52, 18, 1104, 34), 66: (52, 324, 1104, 49),
+             68: (52, 239, 1104, 9), 56: (890, 77, 266, 106), 64: (52, 77, 266, 106),
+             65: (504, 169, 200, 32)}
+    boxes.update({70+i: (70+i*37, 126, 35, 47) for i in range(3)})
+    boxes.update({60+i: (476+i*64, 58, 64, 100) for i in range(4)})
+    def position(match):
+        body = match.group()
+        for key, value in zip((20, 21, 9, 10), boxes[int(match[1])]):
+            body = re.sub(rf'(<property id="{key}" value=")\d+(")', rf'\g<1>{value}\2', body)
+        return body
+    return re.sub(r'<image id="\d+" model="(56|6[0-5]|7[0-2])">.*?</image>', position, xml, flags=re.S)
 
 
 def frame(bar, step, alert, layers):
@@ -137,7 +210,7 @@ def preview(images_zip, xml, path):
     root = ET.fromstring(xml)
     models = {e.get("id"): e.get("imageId") for e in root.iter("imageIdModel")}
     comps = []
-    for e in root.iter("image"):
+    for e in root.find(".//hmiState[@id='100']").iter("image"):
         p = {x.get("id"): int(x.get("value")) for x in e.iter("property")
              if x.get("value").lstrip("-").isdigit()}
         comps.append((e.get("model"), p))
@@ -149,11 +222,14 @@ def preview(images_zip, xml, path):
         step = round(rpm * SWEEP_STEPS / MAX_RPM)
         approach = rpm - (target - 2000)
         lights = 13 if shift else (approach * 12 // 2000 if approach > 0 else 0)
-        digits = f"{rpm:4d}"
+        digits = str(rpm).center(4)
         ids = {"54": (SWEEP_ALERT if shift else SWEEP_BASE) + step, "55": 55866 + lights}
+        ids["64"] = 56660
+        for i, c in enumerate(str(round(rpm / 72)).ljust(3)):
+            ids[str(70+i)] = 55890 + (11 if c == " " else int(c))
         for i, c in enumerate(digits):
             ids[str(60 + i)] = 55890 + (11 if c == " " else int(c)) + (12 if shift and c != " " else 0)
-        canvas = Image.new("RGBA", (1280, 330), "#05070b")
+        canvas = Image.new("RGBA", (1280, 378), "#05070b")
         for model, p in comps:
             name = f"{ids.get(model, models[model])}.png"
             if name not in z.namelist():
@@ -163,10 +239,10 @@ def preview(images_zip, xml, path):
                 im = im.resize((p["9"], p["10"]))
             canvas.alpha_composite(im, (p["20"], p["21"] - 10))
         ImageDraw.Draw(canvas).text((16, 4), f"{rpm} RPM", fill="#8fa3b8", font=font(24))
-        tiles.append(canvas.crop((0, 0, 1280, 330)).resize((640, 165)))
-    sheet = Image.new("RGB", (1280, 165 * 3), "#05070b")
+        tiles.append(canvas.crop((0, 0, 1280, 378)).resize((640, 189)))
+    sheet = Image.new("RGB", (1280, 189 * 3), "#05070b")
     for i, t in enumerate(tiles):
-        sheet.paste(t.convert("RGB"), ((i % 2) * 640, (i // 2) * 165))
+        sheet.paste(t.convert("RGB"), ((i % 2) * 640, (i // 2) * 189))
     sheet.save(path)
 
 
@@ -193,14 +269,14 @@ def main():
         for step in range(SWEEP_STEPS + 1):
             for alert in (False, True):
                 ident = (SWEEP_ALERT if alert else SWEEP_BASE) + step
-                bar = Image.open(BytesIO(z.read(f"{ident}.png"))).convert("RGBA")
-                bar = bar.crop((0, bar.height - BAR_H, BAR_W, bar.height))   # keep only the original bar
+                bar = segmented_bar(step, alert)
                 replace[f"{ident}.png"] = png(frame(bar, step, alert, layers))
+        gallery_assets(replace, z.namelist())
         banner = Image.open(BytesIO(z.read(SHIFT_ON)))
         replace[SHIFT_ON] = png(Image.new("RGBA", banner.size, (0, 0, 0, 0)))
         drop = (OLD_NAMEPLATE,) if OLD_NAMEPLATE in z.namelist() else ()
     new_images = rewrite_zip(images, replace, drop)
-    new_xml = patch_xml(xml).encode()
+    new_xml = gallery_layout(patch_xml(xml)).encode()
     if args.preview:
         preview(new_images, new_xml.decode(), args.preview)
 
