@@ -19,6 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Name the build after packages/nameplate.txt
+        run: |
+          name=$(head -n1 packages/nameplate.txt | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-*//; s/-*$//')
+          [ -n "$name" ] || name=ShiftDeck
+          echo "BUILD_NAME=$name" >> "$GITHUB_ENV"
+          echo "Build name: $name"
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: source/tools/desktop-installer/go.mod
@@ -68,7 +75,7 @@ jobs:
           # Also make a ready-to-copy ShiftDeck folder for a manual install
           mkdir -p "$RUNNER_TEMP/sd" && cd "$RUNNER_TEMP/sd"
           unzip -q -o "$GITHUB_WORKSPACE/packages/dashboard.zip" "ShiftDeck/*"
-          zip -q -r "$RUNNER_TEMP/out/ShiftDeck-custom-manual-install.zip" ShiftDeck
+          zip -q -r "$RUNNER_TEMP/out/ShiftDeck-${BUILD_NAME}-manual-install.zip" ShiftDeck
 
       - name: Stage payload (verifies every packaged file against SHA256SUMS)
         working-directory: source/tools/desktop-installer
@@ -83,16 +90,16 @@ jobs:
           # These tests expect the full-screen and EntryNav2 payloads, which this standard-menus build does not stage.
           go test -count=1 -skip "EntryNav|Fullscreen|StagedOnlyLockRecovery" ./...
           out="$RUNNER_TEMP/out"; mkdir -p "$out/mac-apple-silicon" "$out/mac-intel" "$out/windows-x64" "$out/windows-arm64"
-          GOOS=darwin  GOARCH=arm64 go build -trimpath -o "$out/mac-apple-silicon/ID6AppsInstaller" .
-          GOOS=darwin  GOARCH=amd64 go build -trimpath -o "$out/mac-intel/ID6AppsInstaller" .
-          GOOS=windows GOARCH=amd64 go build -trimpath -o "$out/windows-x64/ID6AppsInstaller.exe" .
-          GOOS=windows GOARCH=arm64 go build -trimpath -o "$out/windows-arm64/ID6AppsInstaller.exe" .
-          chmod +x "$out"/mac-*/ID6AppsInstaller
+          GOOS=darwin  GOARCH=arm64 go build -trimpath -o "$out/mac-apple-silicon/${BUILD_NAME}-Installer" .
+          GOOS=darwin  GOARCH=amd64 go build -trimpath -o "$out/mac-intel/${BUILD_NAME}-Installer" .
+          GOOS=windows GOARCH=amd64 go build -trimpath -o "$out/windows-x64/${BUILD_NAME}-Installer.exe" .
+          GOOS=windows GOARCH=arm64 go build -trimpath -o "$out/windows-arm64/${BUILD_NAME}-Installer.exe" .
+          chmod +x "$out"/mac-*/*-Installer
           cp ../../../Installer.md "$out/README-Installer.md"
-          file "$out"/*/ID6AppsInstaller*
+          file "$out"/*/*-Installer*
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ID6Apps-Installer-SAMMAK-linux-build
+          name: ${{ env.BUILD_NAME }}-Installer
           path: ${{ runner.temp }}/out
           if-no-files-found: error
